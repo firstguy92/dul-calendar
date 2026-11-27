@@ -239,6 +239,16 @@ header.top h1,.sthead .big,.sechead h3,.card h3,.headline,.dbox,.stat b,.btn,.pi
   font-family:"Jua","Gowun Dodum",-apple-system,"Apple SD Gothic Neo",sans-serif;font-weight:400!important;letter-spacing:0}
 .stat b small{font-family:"Gowun Dodum",sans-serif}
 
+/* hearts */
+.marks .hm{display:block;width:9px;height:8px;color:var(--period)}
+.marks .hm svg{display:block;width:9px;height:8px}
+.pill.heart svg{width:15px;height:14px;color:var(--period)}
+.pill.heart.on{background:var(--period-soft);color:var(--period-soft-ink)}
+.dpbtns{display:flex;gap:8px;align-items:center}
+.hbtn{border:0;width:40px;height:38px;border-radius:12px;background:var(--surface2);color:var(--muted);display:flex;align-items:center;justify-content:center}
+.hbtn svg{width:19px;height:17px}
+.hbtn.on{background:var(--period-soft);color:var(--period)}
+
 /* update notice */
 .wn{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;padding:24px}
 .wnbox{background:var(--surface);border-radius:22px;padding:24px 22px 20px;max-width:360px;width:100%}
@@ -318,8 +328,8 @@ nav.tabs button[aria-current="page"]{color:var(--ink);font-weight:700;opacity:1}
 <script>
 (function(){
 const KEY='dul-cycle:v1';
-const APP_VERSION='2026.11.18-9';
-const CHANGES=['글꼴을 더 아기자기하게 바꿨어요 (제목은 주아, 본문은 고운돋움)'];
+const APP_VERSION='2026.11.18-10';
+const CHANGES=['관계를 가진 날을 하트로 기록할 수 있어요. 두 사람 모두 기록하고 지울 수 있어요.'];
 const FLOW=['없음','적음','보통','많음'];
 const PAIN=['없음','약함','보통','심함'];
 const MOODS=['좋음','평온','예민','우울','불안','피곤'];
@@ -340,10 +350,10 @@ const md=s=>{const d=parse(s);return (d.getMonth()+1)+'월 '+d.getDate()+'일'};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 // ---------- storage (this device only) ----------
-const blank=()=>({days:[],logs:{},settings:{cycleLen:28,periodLen:5,name:'',mode:'system',theme:'coral'},partner:null,sync:null});
+const blank=()=>({days:[],logs:{},settings:{cycleLen:28,periodLen:5,name:'',mode:'system',theme:'coral'},partner:null,sync:null,hearts:{}});
 function load(){
   try{const r=localStorage.getItem(KEY);if(!r)return blank();const d=JSON.parse(r);const b=blank();
-    return {days:Array.isArray(d.days)?d.days:[],logs:d.logs||{},settings:Object.assign(b.settings,d.settings||{}),partner:d.partner||null,sync:d.sync&&typeof d.sync.secret==='string'?d.sync:null};
+    return {days:Array.isArray(d.days)?d.days:[],logs:d.logs||{},settings:Object.assign(b.settings,d.settings||{}),hearts:(d.hearts&&typeof d.hearts==='object')?d.hearts:{},partner:d.partner||null,sync:d.sync&&typeof d.sync.secret==='string'?d.sync:null};
   }catch(e){return blank()}
 }
 let data=load();
@@ -492,8 +502,19 @@ function cycleBar(a){
     (ov>6?'<span class="seg f" style="left:'+pct(ov-6)+';width:'+pct(7)+'"></span><span class="seg o" style="left:'+pct(ov-1)+';width:'+pct(1)+'"></span>':'')+
     '<span class="now" style="left:'+pct(Math.min(a.cycleDay,L)-.5)+'"></span></div><div class="cbl"><span>주기 '+a.cycleDay+'일째</span><span>배란 예정 '+md(a.ov)+'</span></div></div>';
 }
-function recList(lg,empty){
+const HEART_SVG='<svg viewBox="0 0 24 22" aria-hidden="true"><path d="M12 21C5 15.5 1 12 1 7a5.5 5.5 0 0 1 11-1 5.5 5.5 0 0 1 11 1c0 5-4 8.5-11 14z" fill="currentColor"/></svg>';
+function heartOn(s){
+  const m=(data.hearts||{})[s],o=((data.partner&&data.partner.hearts)||{})[s];
+  const e=!m?o:!o?m:(m.t>=o.t?m:o);return !!(e&&e.v);
+}
+function toggleHeart(s){
+  if(s>TODAY){toast('지나간 날짜에만 기록할 수 있어요');return}
+  const on=heartOn(s);data.hearts=data.hearts||{};data.hearts[s]={v:on?0:1,t:Date.now()};save();
+  toast(on?'관계 기록을 지웠어요':'관계를 기록했어요');
+}
+function recList(lg,empty,day){
   lg=lg||{};const r=[];
+  if(day&&heartOn(day))r.push(['var(--period)','관계','함께한 날']);
   if(lg.flow)r.push(['var(--period)','생리 양',FLOW[lg.flow]]);
   if(lg.pain)r.push(['var(--point)','통증',PAIN[lg.pain]]);
   if(lg.mood)r.push(['var(--mood)','기분',MOOD_EM[lg.mood]+' '+lg.mood]);
@@ -502,10 +523,11 @@ function recList(lg,empty){
   if(!r.length)return '<p class="empty">'+esc(empty)+'</p>';
   return '<div class="recs">'+r.map(x=>'<div class="rec"><span class="rdot" style="background:'+x[0]+'"></span><div><small>'+x[1]+'</small><b>'+esc(x[2])+'</b></div></div>').join('')+'</div>';
 }
-function marks(lg){
-  if(!lg)return '';const m=[];
+function marks(lg,day){
+  const hm=(day&&heartOn(day))?'<span class="hm">'+HEART_SVG+'</span>':'';
+  if(!lg)return hm;const m=[];
   if(lg.flow)m.push('var(--period)');if(lg.pain||(lg.symptoms&&lg.symptoms.length))m.push('var(--point)');if(lg.mood)m.push('var(--mood)');if(lg.note)m.push('var(--muted)');
-  return m.slice(0,3).map(c=>'<i style="background:'+c+'"></i>').join('');
+  return hm+m.slice(0,hm?2:3).map(c=>'<i style="background:'+c+'"></i>').join('');
 }
 function renderHome(){
   const p=profile(),a=analyze(p),k=phaseKey(a),st=(p.readonly&&!a.last)?{big:'아직 공유된 기록이 없어요',small:'연인이 기록하면 여기에 보여요'}:statusText(a);
@@ -520,8 +542,10 @@ function renderHome(){
   h+='</div>';
   const tl=p.logs[TODAY];
   h+='<div class="sechead"><h3>오늘 기록</h3></div>';
-  if(!p.readonly)h+='<div class="pills"><button class="pill main" data-q="log">'+(tl?'기록 수정':'기록 추가')+'</button>'+['생리 양','통증','기분','증상','메모'].map(x=>'<button class="pill" data-q="log"><span>+</span>'+x+'</button>').join('')+'</div>';
-  if(tl||p.readonly)h+='<div class="card">'+recList(tl,'오늘 공유된 기록이 없어요')+'</div>';
+  const hOn=heartOn(TODAY),hp='<button class="pill heart'+(hOn?' on':'')+'" data-q="heart" aria-pressed="'+hOn+'">'+HEART_SVG+(hOn?'함께한 날':'관계')+'</button>';
+  if(p.readonly)h+='<div class="pills">'+hp+'</div>';
+  else h+='<div class="pills"><button class="pill main" data-q="log">'+(tl?'기록 수정':'기록 추가')+'</button>'+hp+['생리 양','통증','기분','증상','메모'].map(x=>'<button class="pill" data-q="log"><span>+</span>'+x+'</button>').join('')+'</div>';
+  if(tl||hOn||p.readonly)h+='<div class="card">'+recList(tl,'오늘 공유된 기록이 없어요',TODAY)+'</div>';
   const tk=k==='ov'?'ov':k,tips=TIPS[tk][p.readonly?'partner':'me'];
   h+='<div class="sechead"><h3>'+esc(TITLE[tk][p.readonly?1:0].replace('{n}',p.name))+'</h3></div><div class="card">'+
     tips.slice(0,2).map(t=>'<div class="tip"><span class="em">'+t[0]+'</span><span>'+esc(t[1])+'</span></div>').join('')+'</div>';
@@ -546,9 +570,10 @@ const ymKey=d=>d.getFullYear()+'-'+pad(d.getMonth()+1);
 function panelHtml(p,a){
   const sd=selDate,d=parse(sd);
   return '<div class="dphead"><h3>'+(d.getMonth()+1)+'월 '+d.getDate()+'일('+WD[d.getDay()]+')</h3>'+
-    (p.readonly?'':'<button class="btn sm" data-q="edit">'+(sd>TODAY?'생리 기록':'기록하기')+'</button>')+'</div>'+
+    '<div class="dpbtns">'+(sd<=TODAY?'<button class="hbtn'+(heartOn(sd)?' on':'')+'" data-q="heart" aria-pressed="'+heartOn(sd)+'" aria-label="관계 기록">'+HEART_SVG+'</button>':'')+
+    (p.readonly?'':'<button class="btn sm" data-q="edit">'+(sd>TODAY?'생리 기록':'기록하기')+'</button>')+'</div></div>'+
     '<div class="chiprow">'+dayChips(a,sd)+'</div>'+
-    (sd<=TODAY?recList(p.logs[sd],p.readonly?'이 날 공유된 기록이 없어요':'이 날 남긴 기록이 없어요'):'<p class="empty">아직 오지 않은 날이에요. 표시된 기간은 예측이에요.</p>');
+    (sd<=TODAY?recList(p.logs[sd],p.readonly?'이 날 공유된 기록이 없어요':'이 날 남긴 기록이 없어요',sd):'<p class="empty">아직 오지 않은 날이에요. 표시된 기간은 예측이에요.</p>');
 }
 const monthLabel=()=>cursor.getFullYear()+'년 '+(cursor.getMonth()+1)+'월';
 let calTop=null,swallowClick=false,calTick=false,dimKey=null;
@@ -565,7 +590,7 @@ function renderCal(){
     const ds=[];for(let i=0;i<7;i++)ds.push(addDays(ws,i));
     let days='',bars='';
     ds.forEach(s=>{const d=parse(s),c=['day'];if(s===TODAY)c.push('today');if(s===selDate)c.push('sel');
-      days+='<button class="'+c.join(' ')+'" data-date="'+s+'" aria-label="'+md(s)+'">'+(d.getDate()===1?'<span class="ml">'+(d.getMonth()+1)+'월</span>':'')+'<span class="num">'+d.getDate()+'</span><span class="marks">'+marks(p.logs[s])+'</span></button>'});
+      days+='<button class="'+c.join(' ')+'" data-date="'+s+'" aria-label="'+md(s)+'">'+(d.getDate()===1?'<span class="ml">'+(d.getMonth()+1)+'월</span>':'')+'<span class="num">'+d.getDate()+'</span><span class="marks">'+marks(p.logs[s],s)+'</span></button>'});
     for(let i=0;i<7;){
       const t=bandType(a.map[ds[i]]||'');if(!t){i++;continue}
       let j=i;while(j+1<7&&bandType(a.map[ds[j+1]]||'')===t)j++;
@@ -763,6 +788,8 @@ function cleanLogs(x){const o={};if(!x||typeof x!=='object')return o;for(const [
   if(Number.isInteger(v.flow)&&v.flow>0&&v.flow<4)l.flow=v.flow;if(Number.isInteger(v.pain)&&v.pain>0&&v.pain<4)l.pain=v.pain;if(MOODS.includes(v.mood))l.mood=v.mood;
   if(Array.isArray(v.symptoms)){const s=v.symptoms.filter(z=>SYMS.includes(z));if(s.length)l.symptoms=s}if(typeof v.note==='string'&&v.note.trim())l.note=v.note.slice(0,300);
   if(Object.keys(l).length)o[d]=l}return o}
+function cleanHearts(x){const o={};if(!x||typeof x!=='object')return o;let n=0;
+  for(const [d,v] of Object.entries(x)){if(n>3000)break;if(DRE.test(d)&&v&&typeof v==='object'&&(v.v===0||v.v===1)&&typeof v.t==='number'){o[d]={v:v.v,t:v.t};n++}}return o}
 function cleanSettings(s){s=s||{};return {cycleLen:clamp(s.cycleLen,15,60,28),periodLen:clamp(s.periodLen,1,14,5),name:typeof s.name==='string'?s.name.slice(0,20):''}}
 function readCode(text){const m=String(text).match(/(DULB?1)\.([A-Za-z0-9_-]+)/);if(!m)throw new Error('코드를 찾지 못했어요. 받은 메시지 전체를 붙여넣어 보세요.');
   let o;try{o=dec(m[2])}catch(e){throw new Error('코드가 잘렸거나 손상됐어요. 다시 받아 주세요.')}return {kind:m[1],o}}
@@ -813,6 +840,7 @@ async function push(){
   try{await ensureKeys();
     const payload={v:1,name:data.settings.name||'',days:data.days,settings:{cycleLen:data.settings.cycleLen,periodLen:data.settings.periodLen},at:Date.now()};
     if(data.sync.shareLogs!==false)payload.logs=data.logs;
+    payload.hearts=data.hearts||{};
     await rpc('put_vault',Object.assign({p_id:keys.mine},await seal(payload,keys.mine)));
     if(data.sync){data.sync.dirty=false;saveLocal()}setStatus('ok');
   }catch(e){setStatus('error')}
@@ -821,7 +849,7 @@ async function pull(){
   if(!SYNC_ON||!data.sync)return;
   try{await ensureKeys();const o=await getSlot(keys.theirs);
     if(o){const before=data.partner&&data.partner.at;
-      data.partner={name:typeof o.name==='string'?o.name.slice(0,20):'연인',days:cleanDays(o.days),logs:cleanLogs(o.logs),settings:cleanSettings(o.settings),at:typeof o.at==='number'?o.at:Date.now()};
+      data.partner={name:typeof o.name==='string'?o.name.slice(0,20):'연인',days:cleanDays(o.days),logs:cleanLogs(o.logs),settings:cleanSettings(o.settings),hearts:cleanHearts(o.hearts),at:typeof o.at==='number'?o.at:Date.now()};
       saveLocal();scheduleReminders();if(!userPicked&&viewing!=='partner'&&preferPartner()){viewing='partner';if(!sheetDate&&!typing())render()}else if(before!==data.partner.at&&!sheetDate&&!typing())render();}
     setStatus('ok');
   }catch(e){setStatus('error')}
@@ -1044,6 +1072,7 @@ view.addEventListener('click',e=>{
     if(b.dataset.q==='log'){openSheet(TODAY);return}
     if(b.dataset.q==='edit'||b.dataset.q==='peek'){openSheet(selDate);return}
     if(b.dataset.q==='hist'){openSheet('history');return}
+    if(b.dataset.q==='heart'){toggleHeart(tab==='cal'?selDate:TODAY);render();return}
     if(b.dataset.q==='tocal'){selDate=TODAY;const x=new Date();cursor=new Date(x.getFullYear(),x.getMonth(),1);goTab('cal');return}
     render();return;
   }
@@ -1072,6 +1101,7 @@ view.addEventListener('click',e=>{
     if(!data.days.length){toast('먼저 생리일을 기록해 주세요');return}
     const payload={v:1,name:data.settings.name||'',days:data.days,settings:{cycleLen:data.settings.cycleLen,periodLen:data.settings.periodLen},at:Date.now()};
     if($('#withlogs').checked)payload.logs=data.logs;
+    payload.hearts=data.hearts||{};
     lastShare=(data.settings.name||'내')+' 달력 공유 코드예요. 둘의 달력의 연결 탭에 붙여넣어 주세요.\nDUL1.'+enc(payload);
     renderConnect();
   }
@@ -1080,18 +1110,18 @@ view.addEventListener('click',e=>{
   if(c==='import'){
     try{const {kind,o}=readCode($('#incode').value);
       if(kind==='DULB1'){toast('백업 코드예요. 설정의 복원에서 사용해 주세요.');return}
-      data.partner={name:typeof o.name==='string'?o.name.slice(0,20):'연인',days:cleanDays(o.days),logs:cleanLogs(o.logs),settings:cleanSettings(o.settings),at:typeof o.at==='number'?o.at:Date.now()};
+      data.partner={name:typeof o.name==='string'?o.name.slice(0,20):'연인',days:cleanDays(o.days),logs:cleanLogs(o.logs),settings:cleanSettings(o.settings),hearts:cleanHearts(o.hearts),at:typeof o.at==='number'?o.at:Date.now()};
       save();toast((data.partner.name||'연인')+'님의 달력을 불러왔어요');render();
     }catch(err){toast(err.message)}
   }
   if(c==='viewp'){viewing='partner';goTab('home')}
   if(c==='delp'){if(confirm('연인의 달력 정보를 이 휴대폰에서 지울까요?')){data.partner=null;viewing='me';save();render()}}
   if(c==='saveset'){data.settings.cycleLen=clamp($('#cl').value,15,60,28);data.settings.periodLen=clamp($('#pl').value,1,14,5);save();toast('설정을 저장했어요');render()}
-  if(c==='backup'){sendText('둘의 달력 백업 코드 '+TODAY+'\nDULB1.'+enc({v:1,days:data.days,logs:data.logs,settings:data.settings,at:Date.now()}),'둘의 달력 백업')}
+  if(c==='backup'){sendText('둘의 달력 백업 코드 '+TODAY+'\nDULB1.'+enc({v:1,days:data.days,logs:data.logs,hearts:data.hearts||{},settings:data.settings,at:Date.now()}),'둘의 달력 백업')}
   if(c==='restore'){
     try{const {kind,o}=readCode($('#rcode').value);if(kind!=='DULB1'){toast('백업 코드가 아니에요. 연인의 공유 코드는 연결 탭에 넣어 주세요.');return}
       if(!confirm('지금 이 휴대폰의 내 기록을 백업 내용으로 바꿀까요?'))return;
-      data.days=cleanDays(o.days);data.logs=cleanLogs(o.logs);data.settings=Object.assign({mode:data.settings.mode,theme:data.settings.theme},cleanSettings(o.settings));save();toast('백업을 복원했어요');render();
+      data.days=cleanDays(o.days);data.logs=cleanLogs(o.logs);data.hearts=cleanHearts(o.hearts);data.settings=Object.assign({mode:data.settings.mode,theme:data.settings.theme},cleanSettings(o.settings));save();toast('백업을 복원했어요');render();
     }catch(err){toast(err.message)}
   }
   if(c==='wipe'){if(confirm('이 폰의 내 기록, 연인 정보, 연결을 모두 지울까요? 되돌릴 수 없어요.')){data=blank();keys=null;viewing='me';lastShare='';save();toast('모두 지웠어요');render()}}
