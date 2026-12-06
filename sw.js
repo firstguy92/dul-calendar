@@ -1,4 +1,4 @@
-const CACHE = 'dul-v4';
+const CACHE = 'dul-v5';
 const META = 'dul-meta';
 const SHELL = ['./', './index.html', './config.js', './manifest.json', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', e => {
@@ -36,7 +36,54 @@ async function checkReminders() {
   }
   if (changed) await writeJSON('./__shown', shown.slice(-60));
 }
-self.addEventListener('periodicsync', e => { if (e.tag === 'dul-reminders') e.waitUntil(checkReminders()); });
+// ---------- 연인 생리 시작 알림 ----------
+// 연인의 암호화된 기록을 서버에서 받아 이 폰에서 풀고, 새로 기록된 생리 시작일이 있으면 알려줘요.
+// 앱이 알려 준 연결 정보(./__partner)와, 이미 알고 있는 시작일 목록(./__pstarts)을 써요.
+const TE = new TextEncoder(), TD = new TextDecoder();
+const b64d = str => { let s = str.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; const b = atob(s); const u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
+const hex = u => Array.from(u, b => b.toString(16).padStart(2, '0')).join('');
+const pad = n => String(n).padStart(2, '0');
+const ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+const parseD = s => { const [a, b, c] = s.split('-').map(Number); return new Date(a, b - 1, c); };
+const dayDiff = (a, b) => Math.round((Date.UTC(...ymdParts(b)) - Date.UTC(...ymdParts(a))) / 864e5);
+const ymdParts = s => { const d = parseD(s); return [d.getFullYear(), d.getMonth(), d.getDate()]; };
+function periodStarts(days) {
+  const s = [...new Set(days.filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)))].sort(); const out = []; let prev = null;
+  for (const d of s) { if (!prev || dayDiff(prev, d) > 2) out.push(d); prev = d; }
+  return out;
+}
+async function checkPartner() {
+  const cfg = await readJSON('./__partner'); if (!cfg || !cfg.on) return;
+  const secret = b64d(cfg.secret), other = cfg.role === 'A' ? 'B' : 'A';
+  const slotRaw = new Uint8Array([...secret, ...TE.encode('slot-' + other)]);
+  const slot = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', slotRaw)));
+  const h = { 'Content-Type': 'application/json', apikey: cfg.key };
+  if (cfg.key.startsWith('eyJ')) h.Authorization = 'Bearer ' + cfg.key;
+  const res = await fetch(cfg.url.replace(/\/+$/, '') + '/rest/v1/rpc/get_vault', { method: 'POST', headers: h, body: JSON.stringify({ p_id: slot }) });
+  if (!res.ok) return;
+  const rows = await res.json(); const row = Array.isArray(rows) ? rows[0] : rows; if (!row || !row.data) return;
+  const base = await crypto.subtle.importKey('raw', secret, 'HKDF', false, ['deriveKey']);
+  const aes = await crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: TE.encode('dul-calendar'), info: TE.encode('enc-v1') }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64d(row.iv), additionalData: TE.encode(slot) }, aes, b64d(row.data));
+  const o = JSON.parse(TD.decode(pt));
+  const starts = periodStarts(Array.isArray(o.days) ? o.days : []);
+  const known = await readJSON('./__pstarts');
+  await writeJSON('./__pstarts', [...new Set((known || []).concat(starts))].sort().slice(-60));
+  if (!known) return;
+  const today = ymd(new Date()), from = ymd(new Date(Date.now() - 3 * 864e5));
+  const fresh = starts.filter(x => !known.includes(x) && x >= from && x <= today);
+  if (!fresh.length) return;
+  const st = fresh[fresh.length - 1], d = parseD(st), name = (typeof o.name === 'string' && o.name) || cfg.name || '연인';
+  await self.registration.showNotification(name + '님 생리가 시작됐어요', {
+    body: (st === today ? '오늘' : (d.getMonth() + 1) + '월 ' + d.getDate() + '일') + '부터 시작했어요. 따뜻하게 챙겨 주세요.',
+    tag: 'ps-' + st, icon: 'icon-192.png', badge: 'icon-192.png', data: { url: './' }
+  });
+}
+async function backgroundCheck() {
+  try { await checkReminders(); } catch (e) {}
+  try { await checkPartner(); } catch (e) {}
+}
+self.addEventListener('periodicsync', e => { if (e.tag === 'dul-reminders') e.waitUntil(backgroundCheck()); });
 self.addEventListener('message', e => { if (e.data === 'check-reminders') e.waitUntil(checkReminders()); });
 self.addEventListener('notificationclick', e => {
   e.notification.close();

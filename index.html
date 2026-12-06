@@ -328,8 +328,8 @@ nav.tabs button[aria-current="page"]{color:var(--ink);font-weight:700;opacity:1}
 <script>
 (function(){
 const KEY='dul-cycle:v1';
-const APP_VERSION='2026.11.18-10';
-const CHANGES=['관계를 가진 날을 하트로 기록할 수 있어요. 두 사람 모두 기록하고 지울 수 있어요.'];
+const APP_VERSION='2026.12.07-1';
+const CHANGES=['연인이 생리 시작을 기록하면 알림을 받을 수 있어요. 설정의 알림 카드에서 켜고 끌 수 있어요.'];
 const FLOW=['없음','적음','보통','많음'];
 const PAIN=['없음','약함','보통','심함'];
 const MOODS=['좋음','평온','예민','우울','불안','피곤'];
@@ -850,7 +850,7 @@ async function pull(){
   try{await ensureKeys();const o=await getSlot(keys.theirs);
     if(o){const before=data.partner&&data.partner.at;
       data.partner={name:typeof o.name==='string'?o.name.slice(0,20):'연인',days:cleanDays(o.days),logs:cleanLogs(o.logs),settings:cleanSettings(o.settings),hearts:cleanHearts(o.hearts),at:typeof o.at==='number'?o.at:Date.now()};
-      saveLocal();scheduleReminders();if(!userPicked&&viewing!=='partner'&&preferPartner()){viewing='partner';if(!sheetDate&&!typing())render()}else if(before!==data.partner.at&&!sheetDate&&!typing())render();}
+      saveLocal();scheduleReminders();checkPartnerStart();if(!userPicked&&viewing!=='partner'&&preferPartner()){viewing='partner';if(!sheetDate&&!typing())render()}else if(before!==data.partner.at&&!sheetDate&&!typing())render();}
     setStatus('ok');
   }catch(e){setStatus('error')}
 }
@@ -933,7 +933,8 @@ function syncInit(){
 // ---------- period reminders (7 / 3 days before) ----------
 // The schedule is written where the service worker can read it; the worker shows each
 // reminder when it wakes up (periodic background sync on installed apps, or app launch).
-const remindCfg=()=>Object.assign({on:false,d7:true,d3:true},data.settings.remind||{});
+const remindCfg=()=>Object.assign({on:false,d7:true,d3:true,ps:true},data.settings.remind||{});
+const canPartnerAlert=()=>!!data.sync&&(isViewer()||partnerHasData());
 let remindT=null,remindStatus={periodic:false};
 const swReady=()=>('serviceWorker' in navigator&&location.protocol==='https:')?Promise.race([navigator.serviceWorker.ready,new Promise(r=>setTimeout(()=>r(null),3000))]):Promise.resolve(null);
 function remindTarget(){
@@ -961,7 +962,31 @@ async function writeReminders(){
     if(!('caches' in window))return;
     const c=await caches.open('dul-meta');
     await c.put('./__reminders',new Response(JSON.stringify({list:buildReminders()}),{headers:{'Content-Type':'application/json'}}));
+    const cfg=remindCfg(),pOn=!!(SYNC_ON&&cfg.on&&cfg.ps&&canPartnerAlert());
+    const ps=pOn?{on:true,url:CFG.supabaseUrl,key:CFG.supabaseKey,secret:data.sync.secret,role:data.sync.role,name:(data.partner&&data.partner.name)||'연인'}:{on:false};
+    await c.put('./__partner',new Response(JSON.stringify(ps),{headers:{'Content-Type':'application/json'}}));
     const reg=await swReady();if(reg&&reg.active)reg.active.postMessage('check-reminders');
+  }catch(e){}
+}
+function periodStarts(days){return groups(days||[]).map(g=>g.start)}
+async function checkPartnerStart(){
+  try{
+    if(!('caches' in window)||!data.partner)return;
+    const starts=periodStarts(data.partner.days),c=await caches.open('dul-meta');
+    const r=await c.match('./__pstarts'),known=r?await r.json():null;
+    await c.put('./__pstarts',new Response(JSON.stringify([...new Set((known||[]).concat(starts))].sort().slice(-60)),{headers:{'Content-Type':'application/json'}}));
+    if(!known)return;
+    const cfg=remindCfg();if(!(cfg.on&&cfg.ps&&canPartnerAlert()))return;
+    const fresh=starts.filter(x=>!known.includes(x)&&x>=addDays(TODAY,-3)&&x<=TODAY);
+    if(!fresh.length)return;
+    const st=fresh[fresh.length-1],nm=data.partner.name||'연인';
+    const title=nm+'님 생리가 시작됐어요',body=(st===TODAY?'오늘':md(st))+'부터 시작했어요. 따뜻하게 챙겨 주세요.';
+    if('Notification' in window&&Notification.permission==='granted'){
+      const reg=await swReady();
+      if(reg)reg.showNotification(title,{body,tag:'ps-'+st,icon:'icon-192.png',badge:'icon-192.png',data:{url:'./'}});
+      else try{new Notification(title,{body,tag:'ps-'+st})}catch(e){}
+    }
+    if(document.visibilityState==='visible')toast(title);
   }catch(e){}
 }
 async function refreshRemindStatus(){
@@ -987,12 +1012,14 @@ async function disableReminders(){
 function remindCard(){
   const cfg=remindCfg(),sup='Notification' in window,perm=sup?Notification.permission:'denied';
   const who=isViewer()?'연인의 ':'';
-  let h='<div class="card"><h3>생리 예정 알림</h3><p class="sub">'+who+'생리 예정일 7일 전과 3일 전 오전 9시에 알려 드려요</p>';
+  const pa=canPartnerAlert()&&SYNC_ON,pn=(data.partner&&data.partner.name)||'연인';
+  let h='<div class="card"><h3>알림</h3><p class="sub">'+who+'생리 예정일 7일 전과 3일 전 오전 9시에 알려 드려요'+(pa?'. '+esc(pn)+'님이 생리 시작을 기록하면 그것도 알려 드려요':'')+'</p>';
   if(!sup)return h+'<p class="sub" style="margin:0">이 브라우저는 알림을 지원하지 않아요.</p></div>';
   if(perm==='denied')return h+'<p class="sub" style="margin:0">알림이 차단돼 있어요. 휴대폰 설정 → 애플리케이션 → '+(isStandalone()?'둘의 달력':'사용 중인 브라우저')+' → 알림에서 허용한 뒤 다시 열어 주세요.</p></div>';
   if(!cfg.on||perm!=='granted')return h+'<button class="btn full" data-c="noti-on">알림 켜기</button></div>';
-  h+='<label class="check"><input type="checkbox" id="rm7" '+(cfg.d7?'checked':'')+'> 7일 전</label><label class="check"><input type="checkbox" id="rm3" '+(cfg.d3?'checked':'')+'> 3일 전</label>';
-  h+='<p class="sub">'+(remindStatus.periodic?'앱을 열지 않아도 휴대폰이 하루 몇 번 확인해서 알려 드려요. 배터리 절약 모드에서는 늦어질 수 있어요.':'지금은 앱을 열 때 알려 드려요. 홈 화면에 설치한 앱에서 알림을 켜면 앱을 열지 않아도 알려 드릴 수 있어요.')+'</p>';
+  h+='<label class="check"><input type="checkbox" id="rm7" '+(cfg.d7?'checked':'')+'> 생리 예정 7일 전</label><label class="check"><input type="checkbox" id="rm3" '+(cfg.d3?'checked':'')+'> 생리 예정 3일 전</label>'+
+    (pa?'<label class="check"><input type="checkbox" id="rmps" '+(cfg.ps?'checked':'')+'> '+esc(pn)+'님이 생리를 시작하면</label>':'');
+  h+='<p class="sub">'+(remindStatus.periodic?'앱을 열지 않아도 휴대폰이 하루 몇 번 확인해서 알려 드려요. 배터리 절약 모드에서는 늦어질 수 있어요.':'지금은 앱을 열 때만 알려 드려요. 홈 화면에 설치한 앱에서 알림을 켜면 앱을 열지 않아도 알려 드릴 수 있어요.')+'</p>';
   return h+'<button class="btn ghost full" data-c="noti-off">알림 끄기</button></div>';
 }
 
@@ -1061,7 +1088,7 @@ function renderSettings(){
 }
 
 // ---------- events ----------
-view.addEventListener('change',e=>{if(e.target.id==='rm7'||e.target.id==='rm3'){data.settings.remind=Object.assign(remindCfg(),{[e.target.id==='rm7'?'d7':'d3']:e.target.checked});saveLocal();writeReminders();return}if(e.target.id==='sharelogs'&&data.sync){data.sync.shareLogs=e.target.checked;save();toast(e.target.checked?'증상과 메모도 공유해요':'생리 날짜만 공유해요')}});
+view.addEventListener('change',e=>{if(e.target.id==='rm7'||e.target.id==='rm3'||e.target.id==='rmps'){data.settings.remind=Object.assign(remindCfg(),{[{rm7:'d7',rm3:'d3',rmps:'ps'}[e.target.id]]:e.target.checked});saveLocal();writeReminders();return}if(e.target.id==='sharelogs'&&data.sync){data.sync.shareLogs=e.target.checked;save();toast(e.target.checked?'증상과 메모도 공유해요':'생리 날짜만 공유해요')}});
 view.addEventListener('input',e=>{if(e.target.id==='myname'){data.settings.name=e.target.value.slice(0,20);save();renderWho()}});
 view.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
@@ -1094,7 +1121,7 @@ view.addEventListener('click',e=>{
   if(c==='send-recover'){sendText('둘의 달력 복구 코드 (나만 보관하세요)\n'+pairCode(data.sync.role),'둘의 달력 복구 코드');return}
   if(c==='unpair'){
     if(!confirm('연결을 끊고 서버에 있는 내 암호화 기록을 지울까요?'))return;
-    const go=()=>{data.sync=null;data.partner=null;keys=null;viewing='me';saveLocal();toast('연결을 끊었어요');render()};
+    const go=()=>{data.sync=null;data.partner=null;keys=null;viewing='me';saveLocal();writeReminders();caches.open('dul-meta').then(c=>c.delete('./__pstarts')).catch(()=>{});toast('연결을 끊었어요');render()};
     ensureKeys().then(k=>rpc('delete_vault',{p_id:k.mine})).then(go,()=>{toast('서버 기록은 지우지 못했어요. 이 폰의 연결만 끊어요.');go()});return;
   }
   if(c==='make'){
