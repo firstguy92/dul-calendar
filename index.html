@@ -328,8 +328,8 @@ nav.tabs button[aria-current="page"]{color:var(--ink);font-weight:700;opacity:1}
 <script>
 (function(){
 const KEY='dul-cycle:v1';
-const APP_VERSION='2026.12.08-1';
-const CHANGES=['알림이 앱 아이콘과 이름으로 오도록 다듬었어요. 알림을 누르면 달력이 바로 열려요.'];
+const APP_VERSION='2026.12.08-2';
+const CHANGES=['알림 오른쪽에 겹쳐 보이던 아이콘을 없애서 더 깔끔해졌어요.']
 const FLOW=['없음','적음','보통','많음'];
 const PAIN=['없음','약함','보통','심함'];
 const MOODS=['좋음','평온','예민','우울','불안','피곤'];
@@ -936,7 +936,7 @@ function syncInit(){
 const remindCfg=()=>Object.assign({on:false,d7:true,d3:true,ps:true},data.settings.remind||{});
 const canPartnerAlert=()=>!!data.sync&&(isViewer()||partnerHasData());
 let remindT=null,remindStatus={periodic:false};
-const NOTI={icon:'icon-192.png',badge:'badge-96.png',vibrate:[120,60,120],actions:[{action:'open',title:'달력 보기'}]};
+const NOTI={badge:'badge-96.png',vibrate:[120,60,120],actions:[{action:'open',title:'달력 보기'}]};
 const swReady=()=>('serviceWorker' in navigator&&location.protocol==='https:')?Promise.race([navigator.serviceWorker.ready,new Promise(r=>setTimeout(()=>r(null),3000))]):Promise.resolve(null);
 function remindTarget(){
   if(isViewer())return partnerHasData()?{days:data.partner.days,logs:{},settings:data.partner.settings||{},name:data.partner.name||'연인',other:true}:null;

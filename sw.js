@@ -1,7 +1,7 @@
-const CACHE = 'dul-v6';
+const CACHE = 'dul-v7';
 const META = 'dul-meta';
 // 앱 알림처럼 보이도록: 상태 표시줄엔 흰색 로고(badge), 알림 안엔 앱 아이콘(icon), 진동과 '달력 보기' 버튼
-const NOTI = { icon: 'icon-192.png', badge: 'badge-96.png', vibrate: [120, 60, 120], actions: [{ action: 'open', title: '달력 보기' }] };
+const NOTI = { badge: 'badge-96.png', vibrate: [120, 60, 120], actions: [{ action: 'open', title: '달력 보기' }] };
 const SHELL = ['./', './index.html', './config.js', './manifest.json', './icon-192.png', './icon-512.png', './badge-96.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))));
