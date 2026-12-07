@@ -328,8 +328,8 @@ nav.tabs button[aria-current="page"]{color:var(--ink);font-weight:700;opacity:1}
 <script>
 (function(){
 const KEY='dul-cycle:v1';
-const APP_VERSION='2026.12.07-1';
-const CHANGES=['연인이 생리 시작을 기록하면 알림을 받을 수 있어요. 설정의 알림 카드에서 켜고 끌 수 있어요.'];
+const APP_VERSION='2026.12.08-1';
+const CHANGES=['알림이 앱 아이콘과 이름으로 오도록 다듬었어요. 알림을 누르면 달력이 바로 열려요.'];
 const FLOW=['없음','적음','보통','많음'];
 const PAIN=['없음','약함','보통','심함'];
 const MOODS=['좋음','평온','예민','우울','불안','피곤'];
@@ -936,6 +936,7 @@ function syncInit(){
 const remindCfg=()=>Object.assign({on:false,d7:true,d3:true,ps:true},data.settings.remind||{});
 const canPartnerAlert=()=>!!data.sync&&(isViewer()||partnerHasData());
 let remindT=null,remindStatus={periodic:false};
+const NOTI={icon:'icon-192.png',badge:'badge-96.png',vibrate:[120,60,120],actions:[{action:'open',title:'달력 보기'}]};
 const swReady=()=>('serviceWorker' in navigator&&location.protocol==='https:')?Promise.race([navigator.serviceWorker.ready,new Promise(r=>setTimeout(()=>r(null),3000))]):Promise.resolve(null);
 function remindTarget(){
   if(isViewer())return partnerHasData()?{days:data.partner.days,logs:{},settings:data.partner.settings||{},name:data.partner.name||'연인',other:true}:null;
@@ -983,7 +984,7 @@ async function checkPartnerStart(){
     const title=nm+'님 생리가 시작됐어요',body=(st===TODAY?'오늘':md(st))+'부터 시작했어요. 따뜻하게 챙겨 주세요.';
     if('Notification' in window&&Notification.permission==='granted'){
       const reg=await swReady();
-      if(reg)reg.showNotification(title,{body,tag:'ps-'+st,icon:'icon-192.png',badge:'icon-192.png',data:{url:'./'}});
+      if(reg)reg.showNotification(title,Object.assign({},NOTI,{body,tag:'ps-'+st,data:{url:'./?tab=cal'}}));
       else try{new Notification(title,{body,tag:'ps-'+st})}catch(e){}
     }
     if(document.visibilityState==='visible')toast(title);
@@ -1001,7 +1002,7 @@ async function enableReminders(){
   data.settings.remind=Object.assign(remindCfg(),{on:true});saveLocal();
   const reg=await swReady();
   if(reg&&reg.periodicSync){try{const st=await navigator.permissions.query({name:'periodic-background-sync'});if(st.state==='granted')await reg.periodicSync.register('dul-reminders',{minInterval:6*3600e3})}catch(e){}}
-  if(reg)reg.showNotification('알림이 켜졌어요',{body:'생리 예정일 전에 알려 드릴게요.',icon:'icon-192.png',tag:'dul-on'});
+  if(reg)reg.showNotification('알림이 켜졌어요',Object.assign({},NOTI,{body:'이제 이렇게 알려 드릴게요.',tag:'dul-on',data:{url:'./'}}));
   await writeReminders();await refreshRemindStatus();render();
 }
 async function disableReminders(){
@@ -1019,6 +1020,7 @@ function remindCard(){
   if(!cfg.on||perm!=='granted')return h+'<button class="btn full" data-c="noti-on">알림 켜기</button></div>';
   h+='<label class="check"><input type="checkbox" id="rm7" '+(cfg.d7?'checked':'')+'> 생리 예정 7일 전</label><label class="check"><input type="checkbox" id="rm3" '+(cfg.d3?'checked':'')+'> 생리 예정 3일 전</label>'+
     (pa?'<label class="check"><input type="checkbox" id="rmps" '+(cfg.ps?'checked':'')+'> '+esc(pn)+'님이 생리를 시작하면</label>':'');
+  if(!isStandalone())h+='<div class="alert info"><span class="ic">i</span><span>지금 브라우저에서 열려 있어서 알림이 웹사이트 알림 모양으로 와요. 홈 화면에 설치한 <b>둘의 달력</b> 앱을 열어 알림을 끄고 다시 켜면 앱 알림으로 와요.</span></div>';
   h+='<p class="sub">'+(remindStatus.periodic?'앱을 열지 않아도 휴대폰이 하루 몇 번 확인해서 알려 드려요. 배터리 절약 모드에서는 늦어질 수 있어요.':'지금은 앱을 열 때만 알려 드려요. 홈 화면에 설치한 앱에서 알림을 켜면 앱을 열지 않아도 알려 드릴 수 있어요.')+'</p>';
   return h+'<button class="btn ghost full" data-c="noti-off">알림 끄기</button></div>';
 }
@@ -1180,6 +1182,8 @@ window.addEventListener('popstate',e=>{
   sh.addEventListener('touchmove',e=>{if(y0===null)return;dy=e.touches[0].clientY-y0;if(dy>0&&(sh.scrollTop<=0||e.target.closest('.shead'))){sh.style.transition='none';sh.style.transform='translateY('+dy+'px)'}},{passive:true});
   sh.addEventListener('touchend',()=>{if(y0===null)return;sh.style.transition='';if(dy>90)closeSheet();else sh.style.transform='';y0=null;dy=0});
 })();
+try{if(new URLSearchParams(location.search).get('tab')==='cal'){tab='cal';history.replaceState(history.state,'',location.pathname)}}catch(e){}
+if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.open&&String(e.data.open).includes('tab=cal')){if(sheetDate)closeSheet();selDate=TODAY;goTab('cal')}});
 applyTheme();
 checkWhatsNew();
 setTimeout(()=>{writeReminders();refreshRemindStatus();checkForUpdate()},1500);

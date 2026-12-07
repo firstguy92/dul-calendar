@@ -1,6 +1,8 @@
-const CACHE = 'dul-v5';
+const CACHE = 'dul-v6';
 const META = 'dul-meta';
-const SHELL = ['./', './index.html', './config.js', './manifest.json', './icon-192.png', './icon-512.png'];
+// 앱 알림처럼 보이도록: 상태 표시줄엔 흰색 로고(badge), 알림 안엔 앱 아이콘(icon), 진동과 '달력 보기' 버튼
+const NOTI = { icon: 'icon-192.png', badge: 'badge-96.png', vibrate: [120, 60, 120], actions: [{ action: 'open', title: '달력 보기' }] };
+const SHELL = ['./', './index.html', './config.js', './manifest.json', './icon-192.png', './icon-512.png', './badge-96.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))));
   self.skipWaiting();
@@ -30,7 +32,7 @@ async function checkReminders() {
   const shown = (await readJSON('./__shown')) || []; const now = Date.now(); let changed = false;
   for (const r of data.list) {
     if (r.at <= now && now - r.at < 3 * 864e5 && !shown.includes(r.id)) {
-      await self.registration.showNotification(r.title, { body: r.body, tag: r.id, icon: 'icon-192.png', badge: 'icon-192.png', data: { url: './' } });
+      await self.registration.showNotification(r.title, { ...NOTI, body: r.body, tag: r.id, timestamp: r.at, data: { url: './?tab=cal' } });
       shown.push(r.id); changed = true;
     }
   }
@@ -76,7 +78,7 @@ async function checkPartner() {
   const st = fresh[fresh.length - 1], d = parseD(st), name = (typeof o.name === 'string' && o.name) || cfg.name || '연인';
   await self.registration.showNotification(name + '님 생리가 시작됐어요', {
     body: (st === today ? '오늘' : (d.getMonth() + 1) + '월 ' + d.getDate() + '일') + '부터 시작했어요. 따뜻하게 챙겨 주세요.',
-    tag: 'ps-' + st, icon: 'icon-192.png', badge: 'icon-192.png', data: { url: './' }
+    ...NOTI, tag: 'ps-' + st, data: { url: './?tab=cal' }
   });
 }
 async function backgroundCheck() {
@@ -87,8 +89,9 @@ self.addEventListener('periodicsync', e => { if (e.tag === 'dul-reminders') e.wa
 self.addEventListener('message', e => { if (e.data === 'check-reminders') e.waitUntil(checkReminders()); });
 self.addEventListener('notificationclick', e => {
   e.notification.close();
+  const url = (e.notification.data && e.notification.data.url) || './';
   e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then(cs => {
-    for (const c of cs) { if ('focus' in c) return c.focus(); }
-    return clients.openWindow('./');
+    for (const c of cs) { if ('focus' in c) { c.postMessage({ open: url }); return c.focus(); } }
+    return clients.openWindow(url);
   }));
 });
