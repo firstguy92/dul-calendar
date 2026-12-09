@@ -328,7 +328,7 @@ nav.tabs button[aria-current="page"]{color:var(--ink);font-weight:700;opacity:1}
 <script>
 (function(){
 const KEY='dul-cycle:v1';
-const APP_VERSION='2026.12.09-1';
+const APP_VERSION='2026.12.09-2';
 const CHANGES=['연인이 생리 시작을 기록하면 몇 초 안에 바로 알림이 와요. 두 사람 모두 앱을 한 번 열어 주세요.']
 const FLOW=['없음','적음','보통','많음'];
 const PAIN=['없음','약함','보통','심함'];
@@ -1074,7 +1074,7 @@ async function testAlert(){
     else if(/VAPID/.test(r.error))toast('Supabase Secrets에 VAPID 키 3개를 넣어 주세요');
     else if(/db 404/.test(r.error))toast('push.sql을 SQL Editor에서 실행해 주세요');
     else toast('보내지 못했어요 ('+r.status+')');
-  }catch(e){toast('서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요')}
+  }catch(e){toast(navigator.onLine?'알림 함수가 응답하지 않아요. Supabase에서 notify 함수 배포와 로그를 확인해 주세요':'인터넷에 연결되어 있지 않아요')}
 }
 async function announceStarts(){
   if(!PUSH_ON()||!data.sync||!data.days.length)return;
