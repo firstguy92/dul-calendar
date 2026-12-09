@@ -328,8 +328,8 @@ nav.tabs button[aria-current="page"]{color:var(--ink);font-weight:700;opacity:1}
 <script>
 (function(){
 const KEY='dul-cycle:v1';
-const APP_VERSION='2026.12.08-2';
-const CHANGES=['알림 오른쪽에 겹쳐 보이던 아이콘을 없애서 더 깔끔해졌어요.']
+const APP_VERSION='2026.12.09-1';
+const CHANGES=['연인이 생리 시작을 기록하면 몇 초 안에 바로 알림이 와요. 두 사람 모두 앱을 한 번 열어 주세요.']
 const FLOW=['없음','적음','보통','많음'];
 const PAIN=['없음','약함','보통','심함'];
 const MOODS=['좋음','평온','예민','우울','불안','피곤'];
@@ -816,9 +816,9 @@ async function ensureKeys(){
   const secret=b64d(data.sync.secret);
   const base=await crypto.subtle.importKey('raw',secret,'HKDF',false,['deriveKey']);
   const aes=await crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt:TE.encode('dul-calendar'),info:TE.encode('enc-v1')},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
-  const slot=async r=>hex(new Uint8Array(await crypto.subtle.digest('SHA-256',cat(secret,TE.encode('slot-'+r)))));
+  const slot=async r=>hex(new Uint8Array(await crypto.subtle.digest('SHA-256',cat(secret,TE.encode(r.startsWith('inbox-')?r:'slot-'+r)))));
   const me=data.sync.role,other=me==='A'?'B':'A';
-  keys={aes,mine:await slot(me),theirs:await slot(other)};keysFor=id;return keys;
+  keys={aes,mine:await slot(me),theirs:await slot(other),inMine:await slot('inbox-'+me),inTheirs:await slot('inbox-'+other)};keysFor=id;return keys;
 }
 async function rpc(fn,body){
   const h={'Content-Type':'application/json','apikey':CFG.supabaseKey};
@@ -843,6 +843,7 @@ async function push(){
     payload.hearts=data.hearts||{};
     await rpc('put_vault',Object.assign({p_id:keys.mine},await seal(payload,keys.mine)));
     if(data.sync){data.sync.dirty=false;saveLocal()}setStatus('ok');
+    announceStarts();
   }catch(e){setStatus('error')}
 }
 async function pull(){
@@ -861,14 +862,14 @@ function parsePair(text){const m=String(text).match(/DULP1\.([A-Za-z0-9_-]+)/);i
 const otherRole=()=>data.sync.role==='A'?'B':'A';
 function inviteText(){return (data.settings.name||'내')+' 둘의 달력 초대 코드예요. 앱의 연결 탭에서 받은 코드로 연결하기에 붙여넣어 주세요.\n'+pairCode(otherRole())}
 async function joinWith(code){
-  data.sync={secret:code.secret,role:code.role,shareLogs:true,dirty:true,since:Date.now()};keys=null;saveLocal();render();
+  data.sync={secret:code.secret,role:code.role,shareLogs:true,dirty:true,since:Date.now(),sent:periodStarts(data.days)};keys=null;saveLocal();render();
   try{await ensureKeys();const mine=await getSlot(keys.mine);
     if(mine&&Array.isArray(mine.days)&&mine.days.length){
       if(!data.days.length||confirm('서버에 저장된 내 기록이 있어요. 이 폰의 기록 대신 서버의 기록을 불러올까요?')){
         data.days=cleanDays(mine.days);if(mine.logs)data.logs=cleanLogs(mine.logs);data.settings=Object.assign(data.settings,cleanSettings(mine.settings));data.sync.dirty=false;saveLocal();
         toast('서버에 있던 내 기록을 불러왔어요')}
     }
-    await pull();if(data.sync&&data.sync.dirty)await push();toast('연결했어요');render();
+    await pull();if(data.sync&&data.sync.dirty)await push();syncPushSub();toast('연결했어요');render();
   }catch(e){setStatus('error');toast('서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.')}
 }
 const timeStr=t=>new Date(t).toLocaleString('ko-KR',{month:'long',day:'numeric',hour:'numeric',minute:'2-digit'});
@@ -889,6 +890,7 @@ function renderSync(){
       (partnerHasData()?'<div class="row2" style="margin-top:0"><button class="btn" data-c="viewp">'+esc(pN)+' 달력 보기</button><button class="btn ghost" data-c="sync-now">지금 동기화</button></div>'
         :(p?'':'<div class="alert info" style="text-align:left"><span class="ic">i</span><span>'+(viewer?'연인의 달력을 불러오는 중이에요.':'아직 연인이 연결되지 않았어요. 아래에서 초대 코드를 보내 주세요.')+'</span></div>')+'<button class="btn ghost full" style="margin-top:4px" data-c="sync-now">지금 동기화</button>')+'</div>';
     h+='<div class="card"><h3 class="serif">'+(viewer?'내 이름':'공유 설정')+'</h3>'+nameField()+(viewer?'':'<label class="check"><input type="checkbox" id="sharelogs" '+(data.sync.shareLogs!==false?'checked':'')+'> 증상과 메모도 함께 공유하기</label>')+'</div>';
+    if(!viewer&&PUSH_ON())h+='<div class="card"><h3 class="serif">즉시 알림 확인</h3><p class="sub">생리 시작을 기록하면 '+esc(pN||'연인')+'님 폰으로 바로 알림이 가요. 연결이 잘 됐는지 테스트 알림으로 확인해 보세요.</p><button class="btn ghost full" data-c="push-test">테스트 알림 보내기</button></div>';
     if(viewer)h+='<div class="card"><h3 class="serif">복구 코드</h3><p class="sub">폰을 바꿀 때 이 코드로 다시 연결할 수 있어요. 기록을 여는 열쇠라서 다른 사람에게 보내면 안 돼요.</p><button class="btn ghost full" data-c="send-recover">복구 코드 저장</button></div>';
     else h+='<div class="card"><h3 class="serif">초대 코드와 복구 코드</h3><p class="sub">초대 코드는 연인에게, 복구 코드는 폰을 바꿀 때 나에게 필요해요. 두 코드 모두 기록을 여는 열쇠라서 다른 사람에게 보내면 안 돼요.</p><div class="row"><button class="btn ghost" style="flex:1" data-c="send-invite">초대 코드 보내기</button><button class="btn ghost" style="flex:1" data-c="send-recover">복구 코드 저장</button></div></div>';
     h+='<div class="card"><h3 class="serif">연결 끊기</h3><p class="sub">이 폰의 연결을 끊고 서버에 있는 내 암호화 기록을 지워요. 이 폰에 있는 내 기록은 그대로 남아요.</p><button class="btn danger full" data-c="unpair">연결 끊기</button></div>';
@@ -966,6 +968,7 @@ async function writeReminders(){
     const cfg=remindCfg(),pOn=!!(SYNC_ON&&cfg.on&&cfg.ps&&canPartnerAlert());
     const ps=pOn?{on:true,url:CFG.supabaseUrl,key:CFG.supabaseKey,secret:data.sync.secret,role:data.sync.role,name:(data.partner&&data.partner.name)||'연인'}:{on:false};
     await c.put('./__partner',new Response(JSON.stringify(ps),{headers:{'Content-Type':'application/json'}}));
+    await c.put('./__keys',new Response(JSON.stringify(data.sync?{secret:data.sync.secret,role:data.sync.role}:{}),{headers:{'Content-Type':'application/json'}}));
     const reg=await swReady();if(reg&&reg.active)reg.active.postMessage('check-reminders');
   }catch(e){}
 }
@@ -1003,12 +1006,12 @@ async function enableReminders(){
   const reg=await swReady();
   if(reg&&reg.periodicSync){try{const st=await navigator.permissions.query({name:'periodic-background-sync'});if(st.state==='granted')await reg.periodicSync.register('dul-reminders',{minInterval:6*3600e3})}catch(e){}}
   if(reg)reg.showNotification('알림이 켜졌어요',Object.assign({},NOTI,{body:'이제 이렇게 알려 드릴게요.',tag:'dul-on',data:{url:'./'}}));
-  await writeReminders();await refreshRemindStatus();render();
+  await writeReminders();await refreshRemindStatus();await syncPushSub();render();
 }
 async function disableReminders(){
   data.settings.remind=Object.assign(remindCfg(),{on:false});saveLocal();
   const reg=await swReady();try{if(reg&&reg.periodicSync)await reg.periodicSync.unregister('dul-reminders')}catch(e){}
-  await writeReminders();remindStatus.periodic=false;render();
+  await writeReminders();remindStatus.periodic=false;await syncPushSub();render();
 }
 function remindCard(){
   const cfg=remindCfg(),sup='Notification' in window,perm=sup?Notification.permission:'denied';
@@ -1021,8 +1024,72 @@ function remindCard(){
   h+='<label class="check"><input type="checkbox" id="rm7" '+(cfg.d7?'checked':'')+'> 생리 예정 7일 전</label><label class="check"><input type="checkbox" id="rm3" '+(cfg.d3?'checked':'')+'> 생리 예정 3일 전</label>'+
     (pa?'<label class="check"><input type="checkbox" id="rmps" '+(cfg.ps?'checked':'')+'> '+esc(pn)+'님이 생리를 시작하면</label>':'');
   if(!isStandalone())h+='<div class="alert info"><span class="ic">i</span><span>지금 브라우저에서 열려 있어서 알림이 웹사이트 알림 모양으로 와요. 홈 화면에 설치한 <b>둘의 달력</b> 앱을 열어 알림을 끄고 다시 켜면 앱 알림으로 와요.</span></div>';
+  if(pa&&cfg.ps&&PUSH_ON())h+='<div class="alert '+(pushState==='on'?'ok':pushState==='error'?'warn':'info')+'"><span class="ic">'+(pushState==='on'?'✓':pushState==='error'?'!':'i')+'</span><span>'+
+    (pushState==='on'?esc(pn)+'님이 생리 시작을 기록하면 바로 알려 드려요.':pushState==='error'?'즉시 알림을 연결하지 못했어요. 인터넷 연결을 확인하고 앱을 다시 열어 주세요.':'즉시 알림을 준비하는 중이에요.')+'</span></div>';
   h+='<p class="sub">'+(remindStatus.periodic?'앱을 열지 않아도 휴대폰이 하루 몇 번 확인해서 알려 드려요. 배터리 절약 모드에서는 늦어질 수 있어요.':'지금은 앱을 열 때만 알려 드려요. 홈 화면에 설치한 앱에서 알림을 켜면 앱을 열지 않아도 알려 드릴 수 있어요.')+'</p>';
   return h+'<button class="btn ghost full" data-c="noti-off">알림 끄기</button></div>';
+}
+
+
+// ---------- instant alerts (server push) ----------
+// The receiver's phone registers a push address under its inbox id. When the other person records a new
+// period start, their app encrypts the alert text with the shared key and asks the "notify" function to
+// deliver it. The server only relays ciphertext; the receiver's service worker decrypts and shows it.
+const PUSH_ON=()=>!!(SYNC_ON&&CFG.vapidPublicKey&&!/YOUR_/.test(CFG.vapidPublicKey)&&'PushManager' in window&&'serviceWorker' in navigator);
+let pushState='off';
+async function syncPushSub(){
+  if(!PUSH_ON())return;
+  try{
+    const reg=await swReady();if(!reg||!reg.pushManager)return;
+    const cfg=remindCfg(),want=!!(data.sync&&cfg.on&&cfg.ps&&canPartnerAlert()&&Notification.permission==='granted');
+    let sub=await reg.pushManager.getSubscription();
+    if(want){
+      if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64d(CFG.vapidPublicKey)});
+      await ensureKeys();await rpc('save_push',{p_inbox:keys.inMine,p_sub:sub.toJSON()});
+      if(pushState!=='on'){pushState='on';if(tab==='settings')render()}
+    }else{
+      if(sub){try{await rpc('delete_push',{p_endpoint:sub.endpoint})}catch(e){}try{await sub.unsubscribe()}catch(e){}}
+      if(pushState!=='off'){pushState='off';if(tab==='settings')render()}
+    }
+  }catch(e){if(pushState!=='error'){pushState='error';if(tab==='settings')render()}}
+}
+async function sendAlert(msg){
+  await ensureKeys();
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:TE.encode('push-'+keys.inTheirs)},keys.aes,TE.encode(JSON.stringify(msg)));
+  const h={'Content-Type':'application/json',apikey:CFG.supabaseKey};if(CFG.supabaseKey.startsWith('eyJ'))h.Authorization='Bearer '+CFG.supabaseKey;
+  const r=await fetch(CFG.supabaseUrl.replace(/\/+$/,'')+'/functions/v1/notify',{method:'POST',headers:h,body:JSON.stringify({to:keys.inTheirs,iv:b64e(iv),data:b64e(new Uint8Array(ct))})});
+  let j={};try{j=await r.json()}catch(e){}
+  return {status:r.status,ok:r.ok,sent:j.sent||0,phones:j.phones||0,error:j.error||''};
+}
+async function testAlert(){
+  const nm=data.settings.name||'연인';
+  try{
+    const r=await sendAlert({k:'test',title:nm+'님이 보낸 테스트 알림',body:'즉시 알림이 잘 연결됐어요.'});
+    if(r.ok&&r.sent)toast('연인 폰으로 테스트 알림을 보냈어요');
+    else if(r.ok&&!r.phones)toast('연인 폰이 아직 등록되지 않았어요. 연인이 앱을 열고 알림을 켜야 해요');
+    else if(r.ok)toast('연인 폰으로 보내지 못했어요. 연인이 알림을 다시 켜 주세요');
+    else if(r.status===404)toast('notify 함수를 찾지 못했어요. 함수 이름을 확인해 주세요');
+    else if(r.status===401||r.status===403)toast('함수 설정에서 JWT 확인(Verify JWT)을 꺼 주세요');
+    else if(/VAPID/.test(r.error))toast('Supabase Secrets에 VAPID 키 3개를 넣어 주세요');
+    else if(/db 404/.test(r.error))toast('push.sql을 SQL Editor에서 실행해 주세요');
+    else toast('보내지 못했어요 ('+r.status+')');
+  }catch(e){toast('서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요')}
+}
+async function announceStarts(){
+  if(!PUSH_ON()||!data.sync||!data.days.length)return;
+  const starts=periodStarts(data.days);
+  if(!Array.isArray(data.sync.sent)){data.sync.sent=starts;saveLocal();return}
+  const fresh=starts.filter(x=>!data.sync.sent.includes(x)&&x>=addDays(TODAY,-3)&&x<=TODAY);
+  if(!fresh.length){data.sync.sent=[...new Set(data.sync.sent.concat(starts))].sort().slice(-60);saveLocal();return}
+  try{
+    await ensureKeys();
+    const st=fresh[fresh.length-1],nm=data.settings.name||'연인';
+    const msg={k:'ps',start:st,title:nm+'님 생리가 시작됐어요',body:(st===TODAY?'오늘':md(st))+'부터 시작했어요. 따뜻하게 챙겨 주세요.'};
+    const r=await sendAlert(msg);
+    if(!r.ok)throw new Error('notify '+r.status);
+    data.sync.sent=[...new Set(data.sync.sent.concat(starts))].sort().slice(-60);saveLocal();
+  }catch(e){/* try again after the next upload */}
 }
 
 // ---------- update notice ----------
@@ -1090,7 +1157,7 @@ function renderSettings(){
 }
 
 // ---------- events ----------
-view.addEventListener('change',e=>{if(e.target.id==='rm7'||e.target.id==='rm3'||e.target.id==='rmps'){data.settings.remind=Object.assign(remindCfg(),{[{rm7:'d7',rm3:'d3',rmps:'ps'}[e.target.id]]:e.target.checked});saveLocal();writeReminders();return}if(e.target.id==='sharelogs'&&data.sync){data.sync.shareLogs=e.target.checked;save();toast(e.target.checked?'증상과 메모도 공유해요':'생리 날짜만 공유해요')}});
+view.addEventListener('change',e=>{if(e.target.id==='rm7'||e.target.id==='rm3'||e.target.id==='rmps'){data.settings.remind=Object.assign(remindCfg(),{[{rm7:'d7',rm3:'d3',rmps:'ps'}[e.target.id]]:e.target.checked});saveLocal();writeReminders();if(e.target.id==='rmps')syncPushSub();return}if(e.target.id==='sharelogs'&&data.sync){data.sync.shareLogs=e.target.checked;save();toast(e.target.checked?'증상과 메모도 공유해요':'생리 날짜만 공유해요')}});
 view.addEventListener('input',e=>{if(e.target.id==='myname'){data.settings.name=e.target.value.slice(0,20);save();renderWho()}});
 view.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
@@ -1109,12 +1176,13 @@ view.addEventListener('click',e=>{
   if(b.dataset.themePick){data.settings.theme=b.dataset.themePick;saveLocal();applyTheme();render();return}
   if(b.dataset.nav!==undefined){const n=+b.dataset.nav;if(n===0){selDate=TODAY;updateSel();scrollToDate(TODAY,true,1)}else{const t=new Date(cursor.getFullYear(),cursor.getMonth()+n,1);scrollToDate(ymd(t),true,0)}return}
   const c=b.dataset.c;if(!c)return;
+  if(c==='push-test'){testAlert();return}
   if(c==='noti-on'){enableReminders();return}
   if(c==='noti-off'){disableReminders();return}
   if(c==='install'){if(installEvt){installEvt.prompt();installEvt.userChoice.finally(()=>{installEvt=null;render()})}return}
   if(c==='pair-new'){
     if(!data.settings.name){toast('먼저 상대에게 보일 이름을 적어 주세요');$('#myname').focus();return}
-    data.sync={secret:b64e(crypto.getRandomValues(new Uint8Array(32))),role:'A',shareLogs:true,dirty:true,since:Date.now()};keys=null;saveLocal();
+    data.sync={secret:b64e(crypto.getRandomValues(new Uint8Array(32))),role:'A',shareLogs:true,dirty:true,since:Date.now(),sent:periodStarts(data.days)};keys=null;saveLocal();
     sendText(inviteText(),'둘의 달력 초대 코드');push();render();return;
   }
   if(c==='pair-join'){try{const code=parsePair($('#paircode').value);joinWith(code)}catch(err){toast(err.message)}return}
@@ -1123,7 +1191,7 @@ view.addEventListener('click',e=>{
   if(c==='send-recover'){sendText('둘의 달력 복구 코드 (나만 보관하세요)\n'+pairCode(data.sync.role),'둘의 달력 복구 코드');return}
   if(c==='unpair'){
     if(!confirm('연결을 끊고 서버에 있는 내 암호화 기록을 지울까요?'))return;
-    const go=()=>{data.sync=null;data.partner=null;keys=null;viewing='me';saveLocal();writeReminders();caches.open('dul-meta').then(c=>c.delete('./__pstarts')).catch(()=>{});toast('연결을 끊었어요');render()};
+    const go=()=>{data.sync=null;data.partner=null;keys=null;viewing='me';saveLocal();writeReminders();syncPushSub();caches.open('dul-meta').then(c=>c.delete('./__pstarts')).catch(()=>{});toast('연결을 끊었어요');render()};
     ensureKeys().then(k=>rpc('delete_vault',{p_id:k.mine})).then(go,()=>{toast('서버 기록은 지우지 못했어요. 이 폰의 연결만 끊어요.');go()});return;
   }
   if(c==='make'){
@@ -1184,9 +1252,11 @@ window.addEventListener('popstate',e=>{
 })();
 try{if(new URLSearchParams(location.search).get('tab')==='cal'){tab='cal';history.replaceState(history.state,'',location.pathname)}}catch(e){}
 if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.open&&String(e.data.open).includes('tab=cal')){if(sheetDate)closeSheet();selDate=TODAY;goTab('cal')}});
+// remember which period starts the partner already knows about, so only new ones trigger an alert
+if(data.sync&&!Array.isArray(data.sync.sent)){data.sync.sent=periodStarts(data.days);saveLocal()}
 applyTheme();
 checkWhatsNew();
-setTimeout(()=>{writeReminders();refreshRemindStatus();checkForUpdate()},1500);
+setTimeout(()=>{writeReminders();refreshRemindStatus();checkForUpdate();syncPushSub()},1500);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){writeReminders();checkForUpdate()}});
 setInterval(()=>{if(document.visibilityState==='visible')checkForUpdate()},30*60e3);
 if(window.matchMedia)matchMedia('(prefers-color-scheme: dark)').addEventListener('change',applyTheme);

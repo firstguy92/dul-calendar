@@ -1,4 +1,4 @@
-const CACHE = 'dul-v7';
+const CACHE = 'dul-v8';
 const META = 'dul-meta';
 // 앱 알림처럼 보이도록: 상태 표시줄엔 흰색 로고(badge), 알림 안엔 앱 아이콘(icon), 진동과 '달력 보기' 버튼
 const NOTI = { badge: 'badge-96.png', vibrate: [120, 60, 120], actions: [{ action: 'open', title: '달력 보기' }] };
@@ -86,6 +86,31 @@ async function backgroundCheck() {
   try { await checkPartner(); } catch (e) {}
 }
 self.addEventListener('periodicsync', e => { if (e.tag === 'dul-reminders') e.waitUntil(backgroundCheck()); });
+
+// ---------- 즉시 알림(서버 푸시) ----------
+// 서버는 암호문만 전달해요. 연결 코드로 만든 열쇠로 이 폰에서 풀어서 보여줘요.
+async function onPush(e) {
+  let title = '둘의 달력', body = '연인의 달력이 업데이트됐어요.', tag = 'dul-push', start = null;
+  try {
+    const p = e.data ? e.data.json() : null, k = await readJSON('./__keys');
+    if (p && k && k.secret) {
+      const secret = b64d(k.secret);
+      const inbox = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array([...secret, ...TE.encode('inbox-' + k.role)]))));
+      const base = await crypto.subtle.importKey('raw', secret, 'HKDF', false, ['deriveKey']);
+      const aes = await crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: TE.encode('dul-calendar'), info: TE.encode('enc-v1') }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+      const m = JSON.parse(TD.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64d(p.iv), additionalData: TE.encode('push-' + inbox) }, aes, b64d(p.data))));
+      if (typeof m.title === 'string') title = m.title.slice(0, 80);
+      if (typeof m.body === 'string') body = m.body.slice(0, 200);
+      if (m.k === 'ps' && /^\d{4}-\d{2}-\d{2}$/.test(m.start || '')) { start = m.start; tag = 'ps-' + start; }
+    }
+  } catch (err) {}
+  if (start) {
+    const known = (await readJSON('./__pstarts')) || [];
+    if (!known.includes(start)) await writeJSON('./__pstarts', known.concat(start).sort().slice(-60));
+  }
+  await self.registration.showNotification(title, { ...NOTI, body, tag, data: { url: './?tab=cal' } });
+}
+self.addEventListener('push', e => e.waitUntil(onPush(e)));
 self.addEventListener('message', e => { if (e.data === 'check-reminders') e.waitUntil(checkReminders()); });
 self.addEventListener('notificationclick', e => {
   e.notification.close();
